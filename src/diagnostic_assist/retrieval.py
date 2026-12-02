@@ -140,6 +140,9 @@ class HybridRetriever:
         self.by_family: dict[str, set[str]] = defaultdict(set)
         for c in cases:
             self.by_family[c.equipment_family].add(c.case_id)
+        # "CX-450" looks like an error code to the code pattern. A shared model
+        # name must not count as shared evidence, so model names are excluded.
+        self.model_tokens = {code for c in cases for code in canonical_codes(c.equipment_type)}
         self.bm25 = Bm25Index({c.case_id: tokenize(c.customer_description) for c in cases})
         self.dense: DenseIndex | None = None
         if encoder is not None:
@@ -194,4 +197,4 @@ class HybridRetriever:
         shared_codes = set(canonical_codes(description)) & set(
             canonical_codes(self.cases[doc_id].customer_description)
         )
-        return bool(shared_codes)
+        return bool(shared_codes - self.model_tokens)

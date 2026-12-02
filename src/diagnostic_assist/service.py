@@ -32,6 +32,7 @@ class SessionState:
     no_confirmed_cause_share: float
     effective_neighbours: float
     known_features: frozenset[str]  # mentioned in the description or already answered
+    present_features: frozenset[str]  # known to be true: mentioned, or answered "yes"
     answers: tuple[tuple[str, bool | None], ...]
     diagnosis: Diagnosis
     next_question: Question | None
@@ -80,6 +81,7 @@ class DiagnosticAssist:
             no_confirmed_cause_share=diagnosis.no_confirmed_cause_share,
             effective_neighbours=diagnosis.effective_neighbours,
             known_features=features_of_text(description),
+            present_features=features_of_text(description),
             answers=(),
             diagnosis=diagnosis,
             next_question=None,
@@ -107,6 +109,7 @@ class DiagnosticAssist:
             distribution=distribution,
             diagnosis=diagnosis,
             known_features=state.known_features | {feature_id},
+            present_features=state.present_features | ({feature_id} if answer else set()),
             answers=state.answers + ((feature_id, answer),),
         )
         return self._choose_next(state)
@@ -118,7 +121,12 @@ class DiagnosticAssist:
         if len(state.answers) >= self.max_questions:
             return replace(state, next_question=None, finished=True, stop_reason="question limit reached")
         question, _ = best_question(
-            state.distribution, state.neighbours, self.labels, self.case_features, state.known_features
+            state.distribution,
+            state.neighbours,
+            self.labels,
+            self.case_features,
+            state.known_features,
+            state.present_features,
         )
         if question is None:
             return replace(state, next_question=None, finished=True, stop_reason="no question would help")

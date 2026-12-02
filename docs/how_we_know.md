@@ -29,11 +29,13 @@ Baseline: the most frequent causes for the equipment type. The engine has to bea
 
 | On those 9 cases | Engine | After questions | Baseline (most frequent in family) |
 |---|---|---|---|
-| true cause ranked first | 5 / 9 | 9 / 9 | 0 / 9 |
+| true cause ranked first | 5 / 9 | 8 / 9 | 0 / 9 |
 | true cause in top 3 | 9 / 9 | 9 / 9 | 6 / 9 |
-| Brier score (lower is better) | 0.66 | 0.49 | 0.86 |
+| Brier score (lower is better) | 0.66 | 0.51 | 0.86 |
 
 With keyword search only, the engine ranks the true cause first in 3 of 9 and in the top 3 in 5 of 9. For the other 9 cases the true cause exists nowhere else in the sample, so only "other" could be right; the engine gives "other" 29% on average there, against 24% on the cases it can know. That gap should be much larger, and with 21 cases of history it cannot be.
+
+An earlier version scored 9 / 9 after questions. One of the questions that "helped" asked a machine that does not start whether it gets worse under load. After making such questions impossible, it is 8 / 9. A lucky question that makes no sense is not a result, which is also why every question needs a human look before it goes live.
 
 These numbers prove only that the parts work together. The hand-written labels, the feature list and the cosine floor were all made by looking at these same 22 cases, and the simulated answers come from the technician's own notes, so the "after questions" column is optimistic.
 

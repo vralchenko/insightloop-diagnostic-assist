@@ -40,3 +40,19 @@ def test_likelihoods_are_smoothed_towards_the_base_rate():
     lik = feature_likelihoods(neighbours, labels, {"a": frozenset({"code_e207"})}, "code_e207")
     # one case out of three has the code
     assert 0 < lik["B"] < lik[OTHER_CAUSE] < lik["A"] < 1
+
+
+def test_running_only_questions_are_skipped_when_the_machine_is_dead():
+    from diagnostic_assist.questions import best_question
+
+    labels = {
+        "a": CauseLabel("a", Outcome.CONFIRMED, "A", "t"),
+        "b": CauseLabel("b", Outcome.CONFIRMED, "B", "t"),
+    }
+    neighbours = [Neighbour("a", 0, 1.0, None, 1.0), Neighbour("b", 1, 1.0, None, 1.0)]
+    features = {"a": frozenset({"worse_under_load"}), "b": frozenset()}
+    dist = {"A": 0.45, "B": 0.45, OTHER_CAUSE: 0.1}
+    q_running, _ = best_question(dist, neighbours, labels, features, already_known=())
+    q_dead, _ = best_question(dist, neighbours, labels, features, already_known=(), known_present={"no_start"})
+    assert q_running is not None and q_running.feature_id == "worse_under_load"
+    assert q_dead is None or q_dead.feature_id != "worse_under_load"

@@ -43,3 +43,14 @@ def test_dont_know_does_not_change_the_distribution(cases, labeler, encoder):
     after = assist.answer(state, "visible_corrosion", None)
     assert after.distribution == state.distribution
     assert ("visible_corrosion", None) in after.answers
+
+
+def test_a_machine_that_does_not_start_is_not_asked_about_load_or_noise(cases, labeler, encoder):
+    new_case, assist = walkthrough(cases, labeler, encoder)
+    state = assist.start(new_case.customer_description, new_case.equipment_type, new_case.equipment_family)
+    assert "no_start" in state.present_features
+    asked = []
+    while not state.finished:
+        asked.append(state.next_question.feature_id)
+        state = assist.answer(state, state.next_question.feature_id, False)
+    assert not set(asked) & {"worse_under_load", "overheating", "knocking", "code_e207"}

@@ -8,8 +8,6 @@
 4. **Two kinds of text.** At dispatch time there is only the customer's description. The technician notes, which hold the real information, exist only for old cases.
 5. **Languages and codes.** DE, EN, FR, IT, sometimes mixed; error codes written as "E-207", "E207", "err 207".
 
-Everything below is a decision about one of these.
-
 ## Pipeline
 
 **Offline, per closed case (batch for the first 100k, then streaming):**
@@ -25,14 +23,14 @@ embed the description → hybrid search inside the equipment family → neighbou
 **Retrieval: BM25 + multilingual embeddings (bge-m3), fused with reciprocal rank fusion (k = 60), top 50, inside the equipment family.**
 - Dense alone misses exact tokens that matter: error codes, part words, "cylinder 1". BM25 alone cannot match "startet nicht" to "won't start". In my previous project (1,477 real retail requests, product search) BM25 alone reached 82.5% recall@1, bge-m3 alone 77%, RRF kept 82.5% at rank 1 and lifted recall@5 to 94%.
 - On this sample, BM25 alone put two compressor-valve cases first for a German "dead machine" call, only because they share the word "display". So a neighbour must pass a cosine floor (0.6) to vote; a shared error code is the only lexical match that counts on its own. The 0.6 is read off the sample: related pairs scored 0.67 to 0.81, unrelated pairs 0.38 to 0.55. It must be re-measured on real data.
-- Why RRF and not a learned re-ranker: no labels to train one yet. Why not a cross-encoder re-ranker: in a previous project (multilingual FAQ bot, 216-question test set) adding one dropped top-3 accuracy from 92% to 77%, so I would only add it after it wins on our own test set.
+- No re-ranker yet: no labels to train one, and in a previous project (multilingual FAQ bot, 216-question test set) an off-the-shelf cross-encoder dropped top-3 accuracy from 92% to 77%. It goes in only after it wins on our own test set.
 - Match the new description against old **customer descriptions**, not technician notes: same kind of text on both sides.
 - Evidence weight decays with rank, `exp(-rank / 5)`: rank 0 counts 1.0, rank 5 counts 0.37, rank 15 counts 0.05. RRF scores themselves are too flat to use as weights (1/61 vs 1/75).
 
 **Cause labels: LLM extraction + clustering, not parts alone and not topic models.**
 - One small-model call per closed case (Haiku class on Bedrock, temperature 0) returns outcome (confirmed / no fault found / unit swap / non-technical / open), component, failure mode and the words in the notes that support it. Output that is not valid JSON, or "evidence" that does not occur in the notes, becomes UNLABELLED: counted, never guessed.
 - Component + failure mode strings are embedded and clustered per family (agglomerative, cosine threshold) into cause ids. A service expert reviews the top clusters per family once. New cases join the nearest cluster; cases far from all clusters go to a weekly "new cause?" list.
-- Parts alone would merge "contactor" with nothing for the part-less repairs and split one valve failure into two causes. Topic models on free text are unstable between runs and produce clusters nobody can name.
+- Parts alone miss the part-less repairs and split one valve failure into two causes. Topic models are unstable between runs and produce clusters nobody can name.
 - Cases with no confirmed cause are kept as their own outcome types. They never vote for a cause, but their share is shown ("23% of similar cases: no fault found") because that is useful to a dispatcher.
 
 **Probabilities: neighbour votes with a hierarchical Dirichlet prior and an explicit "other" bucket.**
@@ -41,12 +39,12 @@ embed the description → hybrid search inside the equipment family → neighbou
     P(other)   = beta / (beta + V + alpha)
 
 `V` is the total weight of confirming neighbours. `prior_c` is the cause frequency for the equipment type, shrunk towards the family frequency with strength m = 10 (a type with 10 diagnosed cases trusts itself and the family equally). alpha = 1 and beta = 1: with no neighbours, "other" gets 50% and the family history the rest; with about ten good neighbours, "other" falls to around 17%.
-- Why not a classifier: no labels to train it, a long tail of types, new causes appear. Votes degrade gracefully and every probability traces back to cases the dispatcher can open.
-- Why not ask an LLM for the probabilities: they are not calibrated, they cannot be traced, and the call does not fit the 3-second budget reliably.
+- Not a classifier: no labels, a long tail of types, new causes appear. Votes degrade gracefully and every probability traces back to cases the dispatcher can open.
+- Not an LLM: its probabilities are not calibrated or traceable, and the call does not fit the 3-second budget reliably.
 - Calibration is a separate, later step (temperature on held-out data, see "How we know it works").
 
 **Next question: expected information gain over yes/no symptom features.**
-`P(feature | cause)` comes from the neighbours with that cause, smoothed towards the feature's base rate with a prior worth one case. The question with the highest expected entropy reduction is asked if it is worth at least 0.05 bits; the answer is a Bayes update. Features the customer already mentioned are not asked and not applied again (retrieval used that text already). An LLM is used to word questions, not to choose them: it cannot tell how much a question is worth.
+`P(feature | cause)` comes from the neighbours with that cause, smoothed towards the feature's base rate with a prior worth one case. The question with the highest expected entropy reduction is asked if it is worth at least 0.05 bits; the answer is a Bayes update. Features the customer already mentioned are not asked and not applied again (retrieval used that text already). Questions that only make sense for a running machine (noise, load, temperature, error code) are not asked once we know it does not start: information gain alone happily asked a dead machine about load. An LLM is used to word questions, not to choose them: it cannot tell how much a question is worth.
 
 ## Data structures
 
@@ -106,9 +104,9 @@ The cause catalog is a small table per family: `cause_id, title, typical_parts, 
 - **Pipelines:** SQS + Lambda for the daily flow, AWS Batch / Step Functions for backfills and re-clustering. Infrastructure as code (CDK).
 - **Frontend:** a React panel embedded in the dispatcher's existing field-service UI, not a separate app. Dispatchers will not switch windows during a call.
 
-## What this costs, honestly
+## What this costs
 
-- The cause catalog depends on an LLM step and one round of expert review per family. If the expert review does not happen, quality is unknown.
-- "Not mentioned" is treated as "no" when learning which symptoms go with which cause. That biases the question step and is the first thing I would measure.
-- Matching only within the family means a brand-new family starts with nothing but the fallback.
-- The in-memory design is the cheapest option now and the first thing to replace at 10x scale.
+- The cause catalog depends on an LLM step and one expert review per family; without the review, quality is unknown.
+- "Not mentioned" is treated as "no" when learning symptoms per cause. That biases the question step and is the first thing I would measure.
+- Matching only within the family leaves a brand-new family with nothing but the fallback.
+- The in-memory design is the cheapest now and the first thing to replace at 10x scale.

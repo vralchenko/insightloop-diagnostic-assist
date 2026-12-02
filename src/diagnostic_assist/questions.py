@@ -31,7 +31,7 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 
-from .features import FEATURES
+from .features import FEATURES, NO_START
 from .models import OTHER_CAUSE, CauseLabel, Neighbour, Question
 
 MIN_GAIN_BITS = 0.05  # below this a question costs the caller more than it helps
@@ -100,12 +100,18 @@ def best_question(
     labels: Mapping[str, CauseLabel],
     case_features: Mapping[str, frozenset[str]],
     already_known: Iterable[str],
+    known_present: Iterable[str] = (),
 ) -> tuple[Question | None, dict[str, float]]:
-    """The most useful unanswered question, and its likelihood table (for the update)."""
+    """The most useful unanswered, applicable question, and its likelihood table.
+
+    already_known: features mentioned or answered (never asked again).
+    known_present: features known to be TRUE (decide applicability).
+    """
     known = set(already_known)
+    machine_dead = NO_START in set(known_present)
     best: tuple[float, Question, dict[str, float]] | None = None
     for feature in FEATURES:
-        if feature.feature_id in known:
+        if feature.feature_id in known or (machine_dead and feature.needs_running):
             continue
         likelihood = feature_likelihoods(neighbours, labels, case_features, feature.feature_id)
         if len(likelihood) < 2:  # only the base rate: no cause has its own data

@@ -45,3 +45,20 @@ def test_weights_decay_with_rank(cases, encoder):
     weights = [n.weight for n in found]
     assert weights == sorted(weights, reverse=True)
     assert weights[0] == 1.0
+
+
+def test_a_shared_model_name_is_not_a_shared_error_code(encoder):
+    """ "CX-450" matches the error-code pattern; a shared model name must not let a case vote."""
+    from diagnostic_assist.data import parse_case
+
+    def raw(cid, text):
+        return parse_case({
+            "case_id": cid, "equipment_family": "F", "equipment_type": "CX-450",
+            "created_at": "2026-01-01T00:00:00Z", "language": "en", "customer_description": text,
+            "technician_notes": "", "parts_replaced": [], "resolution_text": "x",
+        })
+
+    old = [raw("k", "CX-450 knocking loudly from the head"), raw("e", "CX-450 shows E-207 again")]
+    found = [n.case_id for n in HybridRetriever(old, encoder).search("CX-450 invoice question, E-207 seen", "F")]
+    assert "e" in found  # a real shared error code still counts
+    assert "k" not in found  # only the model name is shared

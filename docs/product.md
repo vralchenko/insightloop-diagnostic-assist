@@ -53,10 +53,10 @@ Confidence: **low**, based on about 3.6 effective similar cases. Note: 23% of th
 
 **Question 2:** "Is the battery flat, for example no horn and no lights anywhere on the machine?" No. The battery drops to 10%, the contactor rises to 32%.
 
-**Question 3:** "Does it get worse under load?" No. The contactor reaches 35%, confidence becomes medium, and the question limit ends the session.
+**End.** No remaining question is worth asking. Questions about noise, load or overheating are not offered at all, because the customer said the machine does not start. (The first version did ask "Does it get worse under load?" here. Technically it was the best remaining question by information gain; to a dispatcher it is nonsense, and it would cost the tool its credibility.)
 
-**Dispatch.** The work order says: likely main contactor (35%), check battery voltage and the ground strap first because they are quick checks; load CONTACTOR-M1, and BATT-95AH if available on the van. What the technician actually found: *"Kein Strom am Bedienfeld. Hauptschuetz defekt."* Main contactor, CONTACTOR-M1.
+**Dispatch.** The work order says: most likely main contactor (32%, confidence still low), check battery voltage and the ground strap first because they are quick checks; load CONTACTOR-M1, and BATT-95AH if available on the van. What the technician actually found: *"Kein Strom am Bedienfeld. Hauptschuetz defekt."* Main contactor, CONTACTOR-M1.
 
-**Why the numbers are this low.** The history behind this answer is 21 cases, and every one of these causes has exactly one example. With 100,000 cases the same question would have dozens of neighbours per cause and the probabilities would move much further. I would rather show 35% with "low/medium" than 90% that is not earned.
+**Why the numbers are this low.** The history behind this answer is 21 cases, and every one of these causes has exactly one example. With 100,000 cases the same question would have dozens of neighbours per cause and the probabilities would move much further. I would rather show 32% marked "low confidence" than 90% that is not earned.
 
 The same call with keyword search only (`demo` without `--dense`) puts the compressor valve on top at 55%, because "Display" also appears in two Italian and English overheating cases. That is the failure the dense channel is there to prevent.

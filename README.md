@@ -33,7 +33,7 @@ Python 3.11+. The core has no dependencies; tests need pytest; the multilingual 
 ```bash
 pip install -e ".[dev,dense]"            # or just: pip install pytest sentence-transformers
 
-python -m pytest -q                       # 30 tests, offline, about 1 s
+python -m pytest -q                       # 33 tests, offline, about 1 s
 PYTHONPATH=src python -m diagnostic_assist demo --dense    # the walk-through from docs/product.md
 PYTHONPATH=src python -m diagnostic_assist demo            # same call, keyword search only
 PYTHONPATH=src python eval/leave_one_out.py --dense        # smoke test on the 22 cases
@@ -52,3 +52,14 @@ Places where the first draft was wrong and was changed after running it on the s
 - **A shared word was enough to vote.** With keyword matching allowed on its own, "display" put two compressor-valve cases on top of a German "dead machine" call. Now only the cosine floor or a shared error code lets a case vote.
 - **Question smoothing.** The draft smoothed P(feature | cause) towards 0.5. That made "other" look different from every cause for every feature, and all questions scored the same. Now it smooths towards the feature's base rate.
 - **No neighbours meant 100% "other".** A CX-300 case (the only one of its type) got no similar cases and the draft put everything into "other", ignoring the family history. The prior now counts as evidence in P(other).
+
+Found in my review after the first version:
+
+- **A dead machine was asked about load.** Information gain picked "Does it get worse under load?" for a machine that does not start. Questions about noise, load, temperature and error codes now need a running machine. This cost one case in the smoke test (9 / 9 became 8 / 9 after questions), which I prefer to a lucky nonsense question.
+- **Model names counted as error codes.** "CX-450" matches the error-code pattern, so any old case mentioning the same model could vote. Model names are now excluded; a test covers it.
+
+My own calls: which component to build, the "dead machine" walk-through (the sample's clearest case of look-alike symptoms with different causes), bge-m3 as the embedding model so the numbers are comparable with my earlier evaluation, and keeping the LLM steps as documented stubs instead of faking them on 22 cases.
+
+## Time
+
+About one hour of wall-clock time for the first version with Claude Code as a pair, then my review and the fixes above, well inside the three hours. The AI made the typing fast, so there is more code here than three hours of typing would give; the decisions and the numbers are the part I am ready to defend.
