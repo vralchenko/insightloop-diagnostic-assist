@@ -1,0 +1,42 @@
+"""Question choice: ask what separates the likely causes, update by Bayes."""
+
+from diagnostic_assist.models import OTHER_CAUSE, CauseLabel, Neighbour, Outcome
+from diagnostic_assist.questions import entropy, expected_gain, feature_likelihoods, update
+
+
+def test_entropy_of_a_certain_and_a_fair_distribution():
+    assert entropy({"a": 1.0}) == 0.0
+    assert abs(entropy({"a": 0.5, "b": 0.5}) - 1.0) < 1e-9
+
+
+def test_a_feature_every_cause_shares_is_worth_nothing():
+    dist = {"a": 0.5, "b": 0.5}
+    assert abs(expected_gain(dist, {"a": 0.7, "b": 0.7, OTHER_CAUSE: 0.7})) < 1e-9
+
+
+def test_a_separating_feature_is_worth_more_than_a_weak_one():
+    dist = {"a": 0.5, "b": 0.5}
+    strong = expected_gain(dist, {"a": 0.9, "b": 0.1, OTHER_CAUSE: 0.5})
+    weak = expected_gain(dist, {"a": 0.6, "b": 0.4, OTHER_CAUSE: 0.5})
+    assert strong > weak > 0
+
+
+def test_answer_moves_probability_towards_the_matching_cause():
+    dist = {"a": 0.4, "b": 0.4, OTHER_CAUSE: 0.2}
+    lik = {"a": 0.9, "b": 0.1, OTHER_CAUSE: 0.3}
+    yes = update(dist, lik, True)
+    no = update(dist, lik, False)
+    assert yes["a"] > dist["a"] > no["a"]
+    assert abs(sum(yes.values()) - 1.0) < 1e-9
+
+
+def test_likelihoods_are_smoothed_towards_the_base_rate():
+    labels = {
+        "a": CauseLabel("a", Outcome.CONFIRMED, "A", "t"),
+        "b": CauseLabel("b", Outcome.CONFIRMED, "B", "t"),
+        "c": CauseLabel("c", Outcome.CONFIRMED, "B", "t"),
+    }
+    neighbours = [Neighbour(cid, i, 1.0, None, 1.0) for i, cid in enumerate("abc")]
+    lik = feature_likelihoods(neighbours, labels, {"a": frozenset({"code_e207"})}, "code_e207")
+    # one case out of three has the code
+    assert 0 < lik["B"] < lik[OTHER_CAUSE] < lik["A"] < 1
