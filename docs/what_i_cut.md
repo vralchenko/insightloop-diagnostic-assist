@@ -18,3 +18,11 @@
 2. The time-split offline test against the per-type baseline.
 3. Calibration on held-out data.
 4. The query service on Fargate and the panel in the dispatcher UI, in shadow mode.
+
+## Improvements I would make after that
+
+- Labels from the technician. When closing a case, the technician confirms the cause with one tap from the list the dispatcher saw, or types "other". Real labels then grow from the first day, and the LLM labeller only has to cover the old cases.
+- Decide on parts, not only causes. P(part needed) is the sum over causes of P(cause) x P(part | cause). Load a part when that probability times the cost of a second visit is higher than the cost of carrying it, within the van's space. This targets first-time fix directly.
+- Use the machine's own history. Past cases with the same serial number are the strongest evidence there is: in the sample, "battery dead again, third time this month" turned out to be the alternator. They would be a second neighbour source with their own weight.
+- Add manuals and service bulletins as evidence. They help most where case history is thin: rare types and new models.
+
