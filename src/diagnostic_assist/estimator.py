@@ -38,8 +38,8 @@ class EstimatorConfig:
     # counts equally; with 100 cases its own counts dominate.
     type_shrinkage: float = 10.0
     # beta = 1: with no neighbours "other" gets 50% and the family prior the
-    # rest; with one strong neighbour 33%; with ~4 units of evidence (about ten
-    # good neighbours with the rank decay below) about 17%.
+    # rest; with one strong neighbour 33%; with ten good neighbours (about 4.8
+    # units of evidence after the rank decay) about 15%.
     unknown_mass: float = 1.0
     # Confidence bands shown to the user. Tuned later on calibration data;
     # these are starting points, not results.

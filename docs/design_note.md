@@ -1,62 +1,63 @@
 # 2. Design note
 
-## The hard parts, as I see them
+## The hard parts
 
-1. **There is no answer key.** Nobody labelled causes. Parts are the best signal, but they are inconsistent (VALVEPLATE-CX and REED-CX are the same failure; UNIT-CX450 means "swapped the whole thing, cause unknown"), and some real causes need no part at all (ground strap retorqued, intake screen cleaned, condensate drain cleared: 3 of the 18 confirmed causes in the sample).
-2. **Look-alike symptoms, different causes.** "Dead machine" in the sample is a contactor twice, a ground strap, a battery, an alternator and once no fault at all. Similarity alone cannot pick one; the system has to ask.
-3. **Thin and uneven data.** Many equipment types have a few dozen cases. Probabilities must not pretend to know more than that.
-4. **Two kinds of text.** At dispatch time there is only the customer's description. The technician notes, which hold the real information, exist only for old cases.
-5. **Languages and codes.** DE, EN, FR, IT, sometimes mixed; error codes written as "E-207", "E207", "err 207".
+1. No labels. Parts are the best signal, but VALVEPLATE-CX and REED-CX are the same failure, UNIT-CX450 means "whole unit swapped, cause unknown", and 3 of the 18 confirmed causes in the sample needed no part at all.
+2. Look-alike symptoms. In the sample, "the machine is dead" was a contactor twice, a ground strap, a battery, an alternator, and once no fault. Similarity alone cannot choose; the system has to ask.
+3. Thin data. Many types have a few dozen cases, so the probabilities must stay modest.
+4. Two kinds of text. At dispatch there is only the customer's description. Technician notes exist only for old cases.
+5. Languages and codes: DE, EN, FR, IT, sometimes mixed; "E-207", "E207" and "err 207" are one code.
 
 ## Pipeline
 
-**Offline, per closed case (batch for the first 100k, then streaming):**
-normalise text → label the outcome and cause (LLM) → extract symptom features (same LLM call) → embed the customer description → store → assign the cause to the per-family cause catalog.
+Offline, per closed case: normalise text, label outcome and cause with an LLM, extract symptom features in the same call, embed the customer description, store, assign the cause to the family's cause catalog.
 
-**Online, per new case (fast path, budget 3 s p95):**
-embed the description → hybrid search inside the equipment family → neighbour votes → cause probabilities → best next question → (answers update the probabilities) → stop.
+Online fast path (3 s p95): embed the new description, search similar cases inside the family, turn their votes into probabilities, choose the next question, update on each answer, stop.
 
-**Online, deep path (may take longer):** an LLM writes a short explanation and a technician checklist from the top causes and their evidence cases, streamed after the first answer.
+Online deep path (slower, streamed): an LLM writes a short explanation and a technician checklist from the top causes and their cases.
 
-## Algorithms, and why over the obvious alternatives
+## Algorithms
 
-**Retrieval: BM25 + multilingual embeddings (bge-m3), fused with reciprocal rank fusion (k = 60), top 50, inside the equipment family.**
-- Dense alone misses exact tokens that matter: error codes, part words, "cylinder 1". BM25 alone cannot match "startet nicht" to "won't start". In my previous project (1,477 real retail requests, product search) BM25 alone reached 82.5% recall@1, bge-m3 alone 77%, RRF kept 82.5% at rank 1 and lifted recall@5 to 94%.
-- On this sample, BM25 alone put two compressor-valve cases first for a German "dead machine" call, only because they share the word "display". So a neighbour must pass a cosine floor (0.6) to vote; a shared error code is the only lexical match that counts on its own. The 0.6 is read off the sample: related pairs scored 0.67 to 0.81, unrelated pairs 0.38 to 0.55. It must be re-measured on real data.
-- No re-ranker yet: no labels to train one, and in a previous project (multilingual FAQ bot, 216-question test set) an off-the-shelf cross-encoder dropped top-3 accuracy from 92% to 77%. It goes in only after it wins on our own test set.
-- Match the new description against old **customer descriptions**, not technician notes: same kind of text on both sides.
-- Evidence weight decays with rank, `exp(-rank / 5)`: rank 0 counts 1.0, rank 5 counts 0.37, rank 15 counts 0.05. RRF scores themselves are too flat to use as weights (1/61 vs 1/75).
+### Similar cases
 
-**Cause labels: LLM extraction + clustering, not parts alone and not topic models.**
-- One small-model call per closed case (Haiku class on Bedrock, temperature 0) returns outcome (confirmed / no fault found / unit swap / non-technical / open), component, failure mode and the words in the notes that support it. Output that is not valid JSON, or "evidence" that does not occur in the notes, becomes UNLABELLED: counted, never guessed.
-- Component + failure mode strings are embedded and clustered per family (agglomerative, cosine threshold) into cause ids. A service expert reviews the top clusters per family once. New cases join the nearest cluster; cases far from all clusters go to a weekly "new cause?" list.
-- Parts alone miss the part-less repairs and split one valve failure into two causes. Topic models are unstable between runs and produce clusters nobody can name.
-- Cases with no confirmed cause are kept as their own outcome types. They never vote for a cause, but their share is shown ("23% of similar cases: no fault found") because that is useful to a dispatcher.
+BM25 plus bge-m3 embeddings, reciprocal rank fusion (k = 60), top 50, inside the equipment family. Embeddings alone miss exact tokens like error codes and part words. BM25 alone cannot match "startet nicht" to "won't start". On 1,477 real retail requests (product search, my previous project) BM25 reached 82.5% recall@1, bge-m3 77%, and the fusion kept 82.5% at rank 1 while lifting recall@5 to 94%.
 
-**Probabilities: neighbour votes with a hierarchical Dirichlet prior and an explicit "other" bucket.**
+On this sample, BM25 alone put two compressor-valve cases first for a German "dead machine" call because they share the word "display". So a case votes only if its cosine is at least 0.6, or if it shares an error code. On the sample, pairs with the same cause scored 0.67 to 0.81 and unrelated pairs 0.38 to 0.55. The 0.6 has to be measured again on real data.
+
+The new description is matched against old customer descriptions, so the same kind of text is on both sides. Evidence weight falls with rank, exp(-rank / 5): rank 0 counts 1.0, rank 5 counts 0.37, rank 15 counts 0.05. Fused scores are too flat to use as weights (1/61 against 1/75).
+
+No re-ranker for now. There are no labels to train one, and in an earlier project (a multilingual FAQ bot, 216 test questions) an off-the-shelf cross-encoder dropped top-3 accuracy from 92% to 77%. It goes in once it wins on our own test set.
+
+### Cause labels
+
+An LLM per case, then clustering. A small model (Haiku class on Bedrock, temperature 0) reads notes, resolution and parts and returns the outcome (confirmed, no fault found, unit swap, non-technical, open), the component, the failure mode, and the words in the notes that support them. Invalid output, or "evidence" that is not in the notes, becomes UNLABELLED and is counted. Component and failure-mode strings are embedded and clustered per family into cause ids, and a service expert reviews the top clusters once. New cases join the nearest cluster; outliers go to a weekly "new cause?" list. Parts alone miss repairs without parts and split one failure into two causes. Topic models change between runs and give clusters nobody can name.
+
+Cases without a confirmed cause never vote, but their share is shown to the dispatcher ("23% of similar cases: no fault found").
+
+### Probabilities
+
+Neighbour votes, a prior, and an "other" bucket:
 
     P(cause c) = (1 - P(other)) * (votes_c + alpha * prior_c) / (V + alpha)
     P(other)   = beta / (beta + V + alpha)
 
-`V` is the total weight of confirming neighbours. `prior_c` is the cause frequency for the equipment type, shrunk towards the family frequency with strength m = 10 (a type with 10 diagnosed cases trusts itself and the family equally). alpha = 1 and beta = 1: with no neighbours, "other" gets 50% and the family history the rest; with about ten good neighbours, "other" falls to around 17%.
-- Not a classifier: no labels, a long tail of types, new causes appear. Votes degrade gracefully and every probability traces back to cases the dispatcher can open.
-- Not an LLM: its probabilities are not calibrated or traceable, and the call does not fit the 3-second budget reliably.
-- Calibration is a separate, later step (temperature on held-out data, see "How we know it works").
+V is the total weight of the confirmed neighbours. prior_c is the cause frequency for the equipment type, pulled towards the family frequency with strength m = 10: a type with 10 diagnosed cases trusts itself and its family equally. With alpha = 1 and beta = 1, a case with no neighbours gets 50% "other" and the family history the rest; with ten good neighbours (about 4.8 units of evidence after the rank decay), "other" drops to about 15%.
 
-**Next question: expected information gain over yes/no symptom features.**
-`P(feature | cause)` comes from the neighbours with that cause, smoothed towards the feature's base rate with a prior worth one case. The question with the highest expected entropy reduction is asked if it is worth at least 0.05 bits; the answer is a Bayes update. Features the customer already mentioned are not asked and not applied again (retrieval used that text already). Questions that only make sense for a running machine (noise, load, temperature, error code) are not asked once we know it does not start: information gain alone happily asked a dead machine about load. An LLM is used to word questions, not to choose them: it cannot tell how much a question is worth.
+A classifier needs labels we do not have, struggles with the long tail, and cannot handle new causes. An LLM's probabilities are not calibrated or traceable, and the call does not fit 3 seconds reliably. Votes can be traced to cases the dispatcher can open. Calibration comes later, on held-out data.
 
-## Data structures
+### Next question
 
-One stored case (Postgres, JSONB for the free text; vectors alongside):
+Chosen by expected information gain. P(feature | cause) comes from the neighbours with that cause, smoothed towards the feature's base rate. The question that removes the most uncertainty is asked if it is worth at least 0.05 bits; the answer is a Bayes update. Features the customer already mentioned are not asked and not counted twice. Questions about noise, load, temperature or error codes need a running machine, so they are skipped when it does not start. An LLM can word the questions; it cannot tell how much a question is worth, so it does not choose them.
+
+## Data
+
+One stored case (Postgres, vectors next to it):
 
 ```json
 {
   "case_id": "C-48211",
   "equipment_family": "Air Compressor CX",
   "equipment_type": "CX-450",
-  "created_at": "2026-01-14T08:22:00Z",
-  "language": "en",
   "customer_description": "Unit won't start at all. No lights on the control panel.",
   "technician_notes": "No power to panel. Main contactor coil open. ...",
   "parts_replaced": ["CONTACTOR-M1"],
@@ -66,47 +67,45 @@ One stored case (Postgres, JSONB for the free text; vectors alongside):
     "cause_id": "cx/electrical/main-contactor",
     "component": "main contactor", "failure_mode": "coil open",
     "label_source": "llm:haiku:2026-03-01", "label_evidence": "Main contactor coil open",
-    "symptom_features": ["panel_dark"],
-    "embedding_model": "bge-m3", "embedding": [1024 floats],
-    "labelled_at": "2026-03-01T02:10:00Z"
+    "symptom_features": ["no_start", "panel_dark"],
+    "embedding_model": "bge-m3", "embedding": "[1024 floats]"
   }
 }
 ```
 
-The cause catalog is a small table per family: `cause_id, title, typical_parts, example_case_ids, reviewed_by, reviewed_at`.
+The cause catalog is a small table per family: cause_id, title, typical parts, example cases, reviewer, date.
 
-**Matching a new case against 100k.** The query service keeps, per equipment family, a BM25 inverted index over the customer descriptions and an HNSW vector index (hnswlib) over their embeddings, all in memory: 100k x 1024 float32 is about 410 MB. A query filters by family, takes the top 50 from each channel, fuses them, and does the arithmetic above over at most 50 neighbours. Locally, on the sample with bge-m3 on a laptop, one full fast-path call takes about 20 ms; in production the embedding call (100 to 300 ms) dominates.
+To match a new case, the query service keeps a BM25 index and an HNSW vector index per family in memory. 100k x 1024 floats is about 410 MB. It takes the top 50 from each, fuses them, and runs the arithmetic above over at most 50 cases. On a laptop, with the sample and a local bge-m3, the whole fast path takes about 20 ms; in production the embedding call (100 to 300 ms) dominates.
 
 ## Processing
 
-**Initial load of 100k.** Export to S3, then two batch jobs (AWS Batch or Step Functions with a Map state): embeddings (a few minutes on one GPU instance, or a Bedrock embedding model), and LLM labelling with Bedrock batch inference (100k calls of roughly 700 input and 60 output tokens: in the order of 100 USD at Haiku-class prices, to be checked against current pricing). Then the clustering job per family and one expert review session per big family.
+Initial 100k: export to S3, then two batch jobs, embeddings (minutes on one GPU, or a Bedrock embedding model) and LLM labelling with Bedrock batch inference (about 700 input and 60 output tokens per case, in the order of 100 USD at Haiku-class prices, to be checked). Then clustering per family and one expert review per large family.
 
-**About 500 a day.** A "case closed" event goes to SQS. A Lambda labels, extracts features and embeds the case and writes it to Postgres. The query service loads the delta every 15 minutes and does a full rebuild nightly (rebuilding 100k in memory takes well under a minute). Weekly: re-cluster the "new cause?" candidates.
+About 500 a day: a "case closed" event goes to SQS, a Lambda labels, extracts and embeds it and writes it to Postgres. The query service loads the delta every 15 minutes and rebuilds fully at night. New-cause candidates are re-clustered weekly.
 
-## Failure modes, and how I would notice
+## Failure modes
 
-| What breaks | How it shows |
+| What breaks | How I would see it |
 |---|---|
-| LLM labeller drifts or produces nonsense | daily UNLABELLED share; weekly review of 50 random labels; agreement between label and parts_replaced (a "contactor" label with a battery part is suspicious) |
+| LLM labels drift or are wrong | daily UNLABELLED share; 50 random labels reviewed weekly; labels that disagree with the parts used |
 | Embedding model changed on one side | model name stored with every vector; the service refuses to start on a mismatch |
-| Retrieval returns weak neighbours | distribution of the top-1 cosine per query; share of queries with fewer than 2 effective neighbours |
-| New equipment type or family | family with no index: fall back to all families at lower weight, alert |
-| Probabilities over-confident | weekly reliability check on newly closed cases: of the causes shown at 60 to 70%, about that share must be right |
-| A cause that does not exist in the catalog | share of closed cases whose real cause was not in the list (the "other" outcome), per family |
-| Latency | p95 of the fast path and of the embedding call, per region |
+| Weak neighbours | top-1 cosine per query; share of queries with fewer than 2 effective neighbours |
+| New type or family | no index for it: fall back to all families at lower weight, and alert |
+| Over-confident probabilities | weekly check on newly closed cases: of causes shown at 60 to 70%, about that share must be right |
+| Causes missing from the catalog | share of closed cases whose real cause was not on the list, per family |
+| Slow answers | p95 of the fast path and of the embedding call |
 
-## Stack, and where it would hurt
+## Stack, and where it hurts
 
-- **Query service:** Python (FastAPI) on ECS Fargate, indexes in memory, 2 tasks behind an ALB. Simple and cheap at 100k; no extra database to run. It hurts at millions of cases or many tenants with separate data: memory per task grows and rebuilds get slow. Then the move is to OpenSearch (it has BM25 and k-NN in one engine), at a much higher fixed cost.
-- **Store:** Aurora PostgreSQL (case records, catalog, audit of every session). S3 for raw exports and model artefacts.
-- **Embeddings:** bge-m3, either through a Bedrock embedding endpoint or a small container. One model version for query and corpus, always.
-- **LLM:** Bedrock, a Haiku-class model for offline labelling, a Sonnet-class model for the deep-path explanation. Data stays in the AWS region.
-- **Pipelines:** SQS + Lambda for the daily flow, AWS Batch / Step Functions for backfills and re-clustering. Infrastructure as code (CDK).
-- **Frontend:** a React panel embedded in the dispatcher's existing field-service UI, not a separate app. Dispatchers will not switch windows during a call.
+- Query service: Python (FastAPI) on ECS Fargate, indexes in memory, two tasks behind a load balancer. Cheap and simple at 100k. At millions of cases, or many tenants with separate data, memory and rebuild time grow; the next step is OpenSearch (BM25 and vectors in one engine) at a higher fixed cost.
+- Storage: Aurora PostgreSQL for cases, the catalog and an audit of every session; S3 for exports.
+- Models: bge-m3 for embeddings, one version for query and corpus. On Bedrock, a Haiku-class model for labelling and a Sonnet-class model for the explanation. Data stays in the AWS region.
+- Pipelines: SQS and Lambda daily, AWS Batch or Step Functions for backfills. Infrastructure in CDK.
+- Frontend: a React panel inside the dispatcher's existing field-service screen, because dispatchers do not switch windows during a call.
 
-## What this costs
+## Costs of these choices
 
-- The cause catalog depends on an LLM step and one expert review per family; without the review, quality is unknown.
-- "Not mentioned" is treated as "no" when learning symptoms per cause. That biases the question step and is the first thing I would measure.
-- Matching only within the family leaves a brand-new family with nothing but the fallback.
-- The in-memory design is the cheapest now and the first thing to replace at 10x scale.
+- The catalog depends on the LLM step and one expert review per family. Without the review, its quality is unknown.
+- When learning symptoms per cause, "not mentioned" counts as "no". That biases the questions and is the first thing I would measure.
+- A brand-new family has only the fallback.
+- The in-memory design is the cheapest now and the first thing to replace at ten times the scale.
