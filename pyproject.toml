@@ -1,0 +1,14 @@
+[project]
+name = "diagnostic-assist"
+version = "0.1.0"
+description = "Cause probability engine for field-service cases (InsightLoop take-home)"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dense = ["sentence-transformers>=3.0"]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
